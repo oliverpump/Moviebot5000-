@@ -1,0 +1,5 @@
+{
+  "name": "Movie Night Planner",
+  "description": "A collaborative app for friends to suggest, vote on, and choose a movie for movie night, powered by AI suggestions tailored to their tastes.",
+  "requestFramePermissions": []
+}
