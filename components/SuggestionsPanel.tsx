@@ -62,8 +62,6 @@ const SuggestionsPanel: React.FC<SuggestionsPanelProps> = ({ suggestions, users,
     setManualTitle('');
   };
 
-  const currentSuggestion = suggestions[0];
-
   return (
     <div className="bg-black/50 p-6 border-2 border-cyan-500 border-glow-cyan">
       <h2 className="text-2xl font-bold mb-4 text-cyan-400 text-glow-cyan uppercase tracking-widest">Suggestions & Voting</h2>
@@ -86,20 +84,26 @@ const SuggestionsPanel: React.FC<SuggestionsPanelProps> = ({ suggestions, users,
         </form>
       </div>
       
-      <div className="min-h-[400px]">
-        {isLoading && !currentSuggestion && (
-          <div className="flex justify-center items-center h-full">
+      <div className="space-y-6 max-h-[80vh] overflow-y-auto pr-2">
+        {isLoading && suggestions.length === 0 && (
+          <div className="flex justify-center items-center min-h-[400px]">
             <Spinner />
           </div>
         )}
-        {!isLoading && !currentSuggestion && (
-          <div className="text-center py-10">
+        {!isLoading && suggestions.length === 0 && (
+          <div className="text-center py-10 min-h-[400px] flex items-center justify-center">
             <p className="text-gray-400">No suggestions yet. Get some AI suggestions or add one manually!</p>
           </div>
         )}
-        {currentSuggestion && (
-           <SuggestionCard suggestion={currentSuggestion} users={users} currentUser={currentUser} onVote={onVote} />
-        )}
+        {suggestions.map(suggestion => (
+           <SuggestionCard 
+            key={suggestion.id} 
+            suggestion={suggestion} 
+            users={users} 
+            currentUser={currentUser} 
+            onVote={onVote} 
+           />
+        ))}
       </div>
 
     </div>
