@@ -1,6 +1,9 @@
+
 import React, { useState } from 'react';
 import type { Suggestion, Vote } from '../types';
 import Spinner from './Spinner';
+import PlayIcon from './icons/PlayIcon';
+import InfoIcon from './icons/InfoIcon';
 
 interface SuggestionsPanelProps {
   suggestions: Suggestion[];
@@ -26,6 +29,16 @@ const SuggestionCard: React.FC<{ suggestion: Suggestion; users: string[]; curren
                     <div>
                         <h3 className="text-2xl font-bold text-white">{suggestion.title} <span className="text-lg font-normal text-gray-400">({suggestion.year})</span></h3>
                         <p className="text-gray-300 mt-2 text-sm">{suggestion.synopsis}</p>
+                        <div className="mt-4 flex items-center gap-4">
+                            <a href={suggestion.trailerUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-cyan-400 border border-cyan-500 px-3 py-1 hover:bg-cyan-500 hover:text-black transition-colors duration-200 rounded-none">
+                                <PlayIcon className="w-4 h-4" />
+                                <span>Trailer</span>
+                            </a>
+                            <a href={suggestion.infoUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-sm text-purple-400 border border-purple-500 px-3 py-1 hover:bg-purple-500 hover:text-black transition-colors duration-200 rounded-none">
+                                <InfoIcon className="w-4 h-4" />
+                                <span>More Info</span>
+                            </a>
+                        </div>
                     </div>
                     <div className="mt-6">
                         <div className="mb-4">
@@ -84,25 +97,25 @@ const SuggestionsPanel: React.FC<SuggestionsPanelProps> = ({ suggestions, users,
         </form>
       </div>
       
-      <div className="space-y-6 max-h-[80vh] overflow-y-auto pr-2">
+      <div className="space-y-8">
         {isLoading && suggestions.length === 0 && (
           <div className="flex justify-center items-center min-h-[400px]">
             <Spinner />
           </div>
         )}
         {!isLoading && suggestions.length === 0 && (
-          <div className="text-center py-10 min-h-[400px] flex items-center justify-center">
+          <div className="text-center py-10 min-h-[400px] flex justify-center items-center">
             <p className="text-gray-400">No suggestions yet. Get some AI suggestions or add one manually!</p>
           </div>
         )}
         {suggestions.map(suggestion => (
            <SuggestionCard 
-            key={suggestion.id} 
-            suggestion={suggestion} 
-            users={users} 
-            currentUser={currentUser} 
-            onVote={onVote} 
-           />
+             key={suggestion.id}
+             suggestion={suggestion} 
+             users={users} 
+             currentUser={currentUser} 
+             onVote={onVote} 
+            />
         ))}
       </div>
 

@@ -12,6 +12,8 @@ export interface Movie {
   year: string;
   synopsis: string;
   posterUrl: string;
+  trailerUrl: string;
+  infoUrl: string;
 }
 
 export type Vote = 'yes' | 'maybe' | 'no';

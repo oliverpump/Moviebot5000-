@@ -4,29 +4,80 @@ import UserSelector from './components/UserSelector';
 import WatchedList from './components/WatchedList';
 import SuggestionsPanel from './components/SuggestionsPanel';
 import CategorizedLists from './components/CategorizedLists';
+import FirebaseSetup from './components/FirebaseSetup';
 import { getMovieSuggestions, getMovieDetails } from './services/geminiService';
+import { onAppStateChange, updateStateInFirebase, AppData } from './services/firebaseService';
+import { isFirebaseConfigured } from './firebaseConfig';
+
+// Helper to read current user from localStorage safely
+const getInitialUser = (): string | null => {
+  try {
+    const savedItem = localStorage.getItem('movieNight-currentUser');
+    if (savedItem) {
+      return JSON.parse(savedItem);
+    }
+  } catch (error) {
+    console.warn(`Error reading localStorage key “movieNight-currentUser”:`, error);
+  }
+  return null;
+};
+
 
 export default function App() {
-  const [users, setUsers] = useState<string[]>(['Alice', 'Bob']);
-  const [currentUser, setCurrentUser] = useState<string | null>('Alice');
-  const [watchedMovies, setWatchedMovies] = useState<WatchedMovie[]>([]);
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [topPicks, setTopPicks] = useState<Movie[]>([]);
-  const [possibilities, setPossibilities] = useState<Movie[]>([]);
-  const [vetoed, setVetoed] = useState<Movie[]>([]);
+  const [appData, setAppData] = useState<AppData>({
+    users: [],
+    watchedMovies: [],
+    suggestions: [],
+    topPicks: [],
+    possibilities: [],
+    vetoed: [],
+  });
+  const [currentUser, setCurrentUser] = useState<string | null>(getInitialUser);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+
+    // Subscribe to real-time updates from Firebase
+    const unsubscribe = onAppStateChange((data) => {
+      setAppData(data);
+      
+      // Ensure currentUser is valid after data sync
+      if (currentUser && data.users && !data.users.includes(currentUser)) {
+          const newUser = data.users[0] || null;
+          setCurrentUser(newUser);
+      } else if (!currentUser && data.users && data.users.length > 0) {
+          setCurrentUser(data.users[0]);
+      }
+    });
+
+    // Unsubscribe on component unmount
+    return () => unsubscribe();
+  }, [currentUser]);
+  
+  // Effect to save currentUser to localStorage for local convenience
+  useEffect(() => {
+    try {
+      localStorage.setItem('movieNight-currentUser', JSON.stringify(currentUser));
+    } catch (error) {
+      console.warn('Could not save currentUser to localStorage', error);
+    }
+  }, [currentUser]);
+  
+  const { users, watchedMovies, suggestions, topPicks, possibilities, vetoed } = appData;
+
   const handleAddUser = (name: string) => {
     if (name && !users.includes(name)) {
-      setUsers([...users, name]);
+      updateStateInFirebase({ users: [...users, name] });
     }
   };
 
   const handleRemoveUser = (name: string) => {
-    setUsers(users.filter(u => u !== name));
+    const newUsers = users.filter(u => u !== name);
+    updateStateInFirebase({ users: newUsers });
     if (currentUser === name) {
-      setCurrentUser(users.length > 1 ? users.find(u => u !== name) || null : null);
+      setCurrentUser(newUsers.length > 0 ? newUsers[0] : null);
     }
   };
 
@@ -43,7 +94,7 @@ export default function App() {
           year: details.year,
           rating: 0,
         };
-        setWatchedMovies([newWatchedMovie, ...watchedMovies]);
+        updateStateInFirebase({ watchedMovies: [newWatchedMovie, ...watchedMovies] });
       } else if (watchedMovies.some(m => m.title.toLowerCase() === details.title.toLowerCase())) {
         setError("This movie is already in your watched list.");
       } else {
@@ -58,24 +109,26 @@ export default function App() {
   };
   
   const handleRateWatched = (id: string, rating: number) => {
-    setWatchedMovies(watchedMovies.map(m => m.id === id ? { ...m, rating } : m));
+    const newWatchedMovies = watchedMovies.map(m => m.id === id ? { ...m, rating } : m);
+    updateStateInFirebase({ watchedMovies: newWatchedMovies });
   };
   
   const handleRemoveWatched = (id: string) => {
-    setWatchedMovies(watchedMovies.filter(m => m.id !== id));
+    const newWatchedMovies = watchedMovies.filter(m => m.id !== id);
+    updateStateInFirebase({ watchedMovies: newWatchedMovies });
   };
 
   const handleGetSuggestions = async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const newSuggestions = await getMovieSuggestions(watchedMovies, vetoed);
-      const suggestionsWithVotes = newSuggestions.map(s => ({
+      const newSuggestionsFromAI = await getMovieSuggestions(watchedMovies, vetoed);
+      const suggestionsWithVotes = newSuggestionsFromAI.map(s => ({
         ...s,
         id: `${s.title}-${s.year}-${Math.random()}`,
         votes: {},
       })).filter(s => !suggestions.some(ex => ex.title === s.title && ex.year === s.year));
-      setSuggestions(prev => [...prev, ...suggestionsWithVotes]);
+      updateStateInFirebase({ suggestions: [...suggestions, ...suggestionsWithVotes] });
     } catch (e) {
       setError("Failed to get AI suggestions. Please try again.");
       console.error(e);
@@ -96,7 +149,7 @@ export default function App() {
           id: Date.now().toString(),
           votes: {},
         };
-        setSuggestions(prev => [...prev, newSuggestion]);
+        updateStateInFirebase({ suggestions: [...suggestions, newSuggestion] });
        } else if (suggestions.some(s => s.title.toLowerCase() === details.title.toLowerCase())) {
         setError("This movie has already been suggested.");
        } else {
@@ -125,34 +178,43 @@ export default function App() {
       }
       return s;
     });
-
-    setSuggestions(newSuggestions);
     
-    // Check if vote is complete and move the card
     if (updatedSuggestion && Object.keys(updatedSuggestion.votes).length === users.length) {
       const { votes, ...movieDetails } = updatedSuggestion;
       const allVotes = Object.values(votes);
 
+      let newTopPicks = [...topPicks];
+      let newPossibilities = [...possibilities];
+      let newVetoed = [...vetoed];
+      
       if (allVotes.some(v => v === 'no')) {
-        setVetoed(prev => [movieDetails, ...prev]);
+        newVetoed = [movieDetails, ...vetoed];
       } else if (allVotes.every(v => v === 'yes')) {
-        setTopPicks(prev => [movieDetails, ...prev]);
+        newTopPicks = [movieDetails, ...topPicks];
       } else {
-        setPossibilities(prev => [movieDetails, ...prev]);
+        newPossibilities = [movieDetails, ...possibilities];
       }
       
-      // Remove from suggestions list after a short delay for animation
-      setTimeout(() => {
-        setSuggestions(prev => prev.filter(s => s.id !== suggestionId));
-      }, 300);
+      const finalSuggestions = suggestions.filter(s => s.id !== suggestionId);
+      
+      updateStateInFirebase({
+        suggestions: finalSuggestions,
+        topPicks: newTopPicks,
+        possibilities: newPossibilities,
+        vetoed: newVetoed
+      });
+    } else {
+      updateStateInFirebase({ suggestions: newSuggestions });
     }
-  }, [currentUser, users, suggestions]);
+  }, [currentUser, users, suggestions, topPicks, possibilities, vetoed]);
+
 
   const handleMoveToWatched = (movie: Movie) => {
     if (watchedMovies.some(m => m.title.toLowerCase() === movie.title.toLowerCase())) {
         setError(`${movie.title} is already in your watched list.`);
-        setTopPicks(prev => prev.filter(p => p.id !== movie.id));
-        setPossibilities(prev => prev.filter(p => p.id !== movie.id));
+        const newTopPicks = topPicks.filter(p => p.id !== movie.id);
+        const newPossibilities = possibilities.filter(p => p.id !== movie.id);
+        updateStateInFirebase({ topPicks: newTopPicks, possibilities: newPossibilities });
         return;
     }
 
@@ -163,11 +225,21 @@ export default function App() {
       rating: 0,
     };
 
-    setWatchedMovies(prev => [newWatchedMovie, ...prev]);
-    setTopPicks(prev => prev.filter(p => p.id !== movie.id));
-    setPossibilities(prev => prev.filter(p => p.id !== movie.id));
+    const newWatchedList = [newWatchedMovie, ...watchedMovies];
+    const newTopPicks = topPicks.filter(p => p.id !== movie.id);
+    const newPossibilities = possibilities.filter(p => p.id !== movie.id);
+
+    updateStateInFirebase({
+      watchedMovies: newWatchedList,
+      topPicks: newTopPicks,
+      possibilities: newPossibilities,
+    });
   };
 
+
+  if (!isFirebaseConfigured) {
+    return <FirebaseSetup />;
+  }
 
   return (
     <div className="min-h-screen p-4 sm:p-6 lg:p-8">
@@ -185,7 +257,7 @@ export default function App() {
           <strong className="font-bold uppercase">Error:// </strong>
           <span className="block sm:inline">{error}</span>
           <span className="absolute top-0 bottom-0 right-0 px-4 py-3 cursor-pointer" onClick={() => setError(null)}>
-            <svg className="fill-current h-6 w-6 text-red-400" role="button" xmlns="http://www.w3.org/2000/svg" viewBox="_0 0 20 20"><title>Close</title><path d="M14.348 14.849a1.2 1.2 0 0 1-1.697 0L10 11.819l-2.651 3.029a1.2 1.2 0 1 1-1.697-1.697l2.758-3.15-2.759-3.152a1.2 1.2 0 1 1 1.697-1.697L10 8.183l2.651-3.031a1.2 1.2 0 1 1 1.697 1.697l-2.758 3.152 2.758 3.15a1.2 1.2 0 0 1 0 1.698z"/></svg>
+            <svg className="fill-current h-6 w-6 text-red-400" role="button" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><title>Close</title><path d="M14.348 14.849a1.2 1.2 0 0 1-1.697 0L10 11.819l-2.651 3.029a1.2 1.2 0 1 1-1.697-1.697l2.758-3.15-2.759-3.152a1.2 1.2 0 1 1 1.697-1.697L10 8.183l2.651-3.031a1.2 1.2 0 1 1 1.697 1.697l-2.758 3.152 2.758 3.15a1.2 1.2 0 0 1 0 1.698z"/></svg>
           </span>
         </div>
       )}
