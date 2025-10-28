@@ -67,17 +67,25 @@ export default function App() {
   
   const { users, watchedMovies, suggestions, topPicks, possibilities, vetoed } = appData;
 
-  const handleAddUser = (name: string) => {
+  const handleAddUser = async (name: string) => {
     if (name && !users.includes(name)) {
-      updateStateInFirebase({ users: [...users, name] });
+      try {
+        await updateStateInFirebase({ users: [...users, name] });
+      } catch (e: any) {
+        setError(`Failed to add user: ${e.message}`);
+      }
     }
   };
 
-  const handleRemoveUser = (name: string) => {
-    const newUsers = users.filter(u => u !== name);
-    updateStateInFirebase({ users: newUsers });
-    if (currentUser === name) {
-      setCurrentUser(newUsers.length > 0 ? newUsers[0] : null);
+  const handleRemoveUser = async (name: string) => {
+    try {
+      const newUsers = users.filter(u => u !== name);
+      await updateStateInFirebase({ users: newUsers });
+      if (currentUser === name) {
+        setCurrentUser(newUsers.length > 0 ? newUsers[0] : null);
+      }
+    } catch (e: any) {
+        setError(`Failed to remove user: ${e.message}`);
     }
   };
 
@@ -94,28 +102,36 @@ export default function App() {
           year: details.year,
           rating: 0,
         };
-        updateStateInFirebase({ watchedMovies: [newWatchedMovie, ...watchedMovies] });
+        await updateStateInFirebase({ watchedMovies: [newWatchedMovie, ...watchedMovies] });
       } else if (watchedMovies.some(m => m.title.toLowerCase() === details.title.toLowerCase())) {
         setError("This movie is already in your watched list.");
       } else {
         setError("Could not find movie details.");
       }
-    } catch (e) {
-      setError("Failed to fetch movie details. Please try again.");
+    } catch (e: any) {
+      setError(`Failed to fetch movie details: ${e.message}`);
       console.error(e);
     } finally {
       setIsLoading(false);
     }
   };
   
-  const handleRateWatched = (id: string, rating: number) => {
-    const newWatchedMovies = watchedMovies.map(m => m.id === id ? { ...m, rating } : m);
-    updateStateInFirebase({ watchedMovies: newWatchedMovies });
+  const handleRateWatched = async (id: string, rating: number) => {
+    try {
+      const newWatchedMovies = watchedMovies.map(m => m.id === id ? { ...m, rating } : m);
+      await updateStateInFirebase({ watchedMovies: newWatchedMovies });
+    } catch (e: any) {
+        setError(`Failed to rate movie: ${e.message}`);
+    }
   };
   
-  const handleRemoveWatched = (id: string) => {
-    const newWatchedMovies = watchedMovies.filter(m => m.id !== id);
-    updateStateInFirebase({ watchedMovies: newWatchedMovies });
+  const handleRemoveWatched = async (id: string) => {
+    try {
+      const newWatchedMovies = watchedMovies.filter(m => m.id !== id);
+      await updateStateInFirebase({ watchedMovies: newWatchedMovies });
+    } catch (e: any) {
+        setError(`Failed to remove watched movie: ${e.message}`);
+    }
   };
 
   const handleGetSuggestions = async () => {
@@ -128,9 +144,9 @@ export default function App() {
         id: `${s.title}-${s.year}-${Math.random()}`,
         votes: {},
       })).filter(s => !suggestions.some(ex => ex.title === s.title && ex.year === s.year));
-      updateStateInFirebase({ suggestions: [...suggestions, ...suggestionsWithVotes] });
-    } catch (e) {
-      setError("Failed to get AI suggestions. Please try again.");
+      await updateStateInFirebase({ suggestions: [...suggestions, ...suggestionsWithVotes] });
+    } catch (e: any) {
+      setError(`Failed to get AI suggestions: ${e.message}`);
       console.error(e);
     } finally {
       setIsLoading(false);
@@ -149,72 +165,80 @@ export default function App() {
           id: Date.now().toString(),
           votes: {},
         };
-        updateStateInFirebase({ suggestions: [...suggestions, newSuggestion] });
+        await updateStateInFirebase({ suggestions: [...suggestions, newSuggestion] });
        } else if (suggestions.some(s => s.title.toLowerCase() === details.title.toLowerCase())) {
         setError("This movie has already been suggested.");
        } else {
         setError("Could not find details for this movie.");
        }
-    } catch (e) {
-      setError("Failed to fetch movie details. Please try again.");
+    } catch (e: any) {
+      setError(`Failed to fetch movie details: ${e.message}`);
       console.error(e);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleVote = useCallback((suggestionId: string, vote: Vote) => {
+  const handleVote = useCallback(async (suggestionId: string, vote: Vote) => {
     if (!currentUser) return;
     
-    let updatedSuggestion: Suggestion | undefined;
-    
-    const newSuggestions = suggestions.map(s => {
-      if (s.id === suggestionId) {
-        updatedSuggestion = {
-          ...s,
-          votes: { ...s.votes, [currentUser]: vote },
-        };
-        return updatedSuggestion;
-      }
-      return s;
-    });
-    
-    if (updatedSuggestion && Object.keys(updatedSuggestion.votes).length === users.length) {
-      const { votes, ...movieDetails } = updatedSuggestion;
-      const allVotes = Object.values(votes);
-
-      let newTopPicks = [...topPicks];
-      let newPossibilities = [...possibilities];
-      let newVetoed = [...vetoed];
+    try {
+      let updatedSuggestion: Suggestion | undefined;
       
-      if (allVotes.some(v => v === 'no')) {
-        newVetoed = [movieDetails, ...vetoed];
-      } else if (allVotes.every(v => v === 'yes')) {
-        newTopPicks = [movieDetails, ...topPicks];
-      } else {
-        newPossibilities = [movieDetails, ...possibilities];
-      }
-      
-      const finalSuggestions = suggestions.filter(s => s.id !== suggestionId);
-      
-      updateStateInFirebase({
-        suggestions: finalSuggestions,
-        topPicks: newTopPicks,
-        possibilities: newPossibilities,
-        vetoed: newVetoed
+      const newSuggestions = suggestions.map(s => {
+        if (s.id === suggestionId) {
+          updatedSuggestion = {
+            ...s,
+            votes: { ...s.votes, [currentUser]: vote },
+          };
+          return updatedSuggestion;
+        }
+        return s;
       });
-    } else {
-      updateStateInFirebase({ suggestions: newSuggestions });
+      
+      if (updatedSuggestion && Object.keys(updatedSuggestion.votes).length === users.length) {
+        const { votes, ...movieDetails } = updatedSuggestion;
+        const allVotes = Object.values(votes);
+
+        let newTopPicks = [...topPicks];
+        let newPossibilities = [...possibilities];
+        let newVetoed = [...vetoed];
+        
+        if (allVotes.some(v => v === 'no')) {
+          newVetoed = [movieDetails, ...vetoed];
+        } else if (allVotes.every(v => v === 'yes')) {
+          newTopPicks = [movieDetails, ...topPicks];
+        } else {
+          newPossibilities = [movieDetails, ...possibilities];
+        }
+        
+        const finalSuggestions = suggestions.filter(s => s.id !== suggestionId);
+        
+        await updateStateInFirebase({
+          suggestions: finalSuggestions,
+          topPicks: newTopPicks,
+          possibilities: newPossibilities,
+          vetoed: newVetoed
+        });
+      } else {
+        await updateStateInFirebase({ suggestions: newSuggestions });
+      }
+    } catch (e: any) {
+      setError(`Failed to process vote: ${e.message}`);
     }
   }, [currentUser, users, suggestions, topPicks, possibilities, vetoed]);
 
 
-  const handleMoveToWatched = (movie: Movie) => {
+  const handleMoveToWatched = async (movie: Movie) => {
     if (watchedMovies.some(m => m.title.toLowerCase() === movie.title.toLowerCase())) {
         setError(`${movie.title} is already in your watched list.`);
         const newTopPicks = topPicks.filter(p => p.id !== movie.id);
         const newPossibilities = possibilities.filter(p => p.id !== movie.id);
-        updateStateInFirebase({ topPicks: newTopPicks, possibilities: newPossibilities });
+        try {
+          await updateStateInFirebase({ topPicks: newTopPicks, possibilities: newPossibilities });
+        } catch(e: any) {
+          setError(`Failed to clean up lists: ${e.message}`);
+        }
         return;
     }
 
@@ -229,11 +253,15 @@ export default function App() {
     const newTopPicks = topPicks.filter(p => p.id !== movie.id);
     const newPossibilities = possibilities.filter(p => p.id !== movie.id);
 
-    updateStateInFirebase({
-      watchedMovies: newWatchedList,
-      topPicks: newTopPicks,
-      possibilities: newPossibilities,
-    });
+    try {
+      await updateStateInFirebase({
+        watchedMovies: newWatchedList,
+        topPicks: newTopPicks,
+        possibilities: newPossibilities,
+      });
+    } catch (e: any) {
+      setError(`Failed to move movie to watched: ${e.message}`);
+    }
   };
 
 

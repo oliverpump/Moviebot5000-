@@ -1,5 +1,4 @@
-
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, onSnapshot, setDoc, Unsubscribe, Firestore } from 'firebase/firestore';
 import { firebaseConfig, isFirebaseConfigured } from '../firebaseConfig';
 import type { WatchedMovie, Suggestion, Movie } from '../types';
@@ -15,27 +14,33 @@ export interface AppData {
 
 let db: Firestore | null = null;
 
-// Function to initialize and get the Firestore instance.
-// This ensures initialization happens only once and only when needed.
-function getDb() {
-  if (!db && isFirebaseConfigured) {
-    initializeApp(firebaseConfig);
+// This initialization pattern is robust for environments with hot-reloading.
+// It ensures the default app is initialized, then gets the firestore service
+// from that default app, which can resolve "service not available" errors.
+if (isFirebaseConfigured) {
+  try {
+    if (getApps().length === 0) {
+      // Initialize the default app if it hasn't been initialized yet.
+      initializeApp(firebaseConfig);
+    }
+    // Get the Firestore service for the default app.
     db = getFirestore();
+  } catch (error) {
+    console.error("Failed to initialize Firebase:", error);
+    // db will remain null, and functions will gracefully handle this.
   }
-  return db;
 }
+
 
 // We'll use a single document to store the entire state of our app
 // This is simple and effective for this app's scale.
-// The document reference is now retrieved via a function to ensure db is initialized.
 const getAppStateDocRef = () => {
-    const firestore = getDb();
-    if (!firestore) {
+    if (!db) {
         // This case is handled by the UI showing the setup screen,
         // but it's good practice to have a safeguard.
-        throw new Error("Firebase is not configured. Cannot get document reference.");
+        throw new Error("Firebase is not configured or failed to initialize. Cannot get document reference.");
     }
-    return doc(firestore, 'movieNight', 'appState');
+    return doc(db, 'movieNight', 'appState');
 }
 
 // The default state for a new movie night document
@@ -51,7 +56,11 @@ const defaultState: AppData = {
 // Function to write the entire state to Firestore
 // We pass the full state to ensure consistency.
 export const updateStateInFirebase = async (newState: Partial<AppData>) => {
-  if (!isFirebaseConfigured) return; // Early exit if not configured.
+  if (!db) {
+    console.error("Firebase not initialized. Cannot update state.");
+    // We throw an error so the calling function can handle it, e.g., by showing a UI message.
+    throw new Error("Firebase service is not available. Check your configuration and network connection.");
+  }
   try {
     // Using setDoc with merge: true is like an "upsert" - it creates or updates.
     await setDoc(getAppStateDocRef(), newState, { merge: true });
@@ -64,8 +73,8 @@ export const updateStateInFirebase = async (newState: Partial<AppData>) => {
 
 // Function to listen for real-time updates
 export const onAppStateChange = (callback: (data: AppData) => void): Unsubscribe => {
-  if (!isFirebaseConfigured) {
-      // If firebase is not configured, do nothing and return a no-op unsubscribe function.
+  if (!db) {
+      // If firebase is not configured or init failed, do nothing and return a no-op unsubscribe function.
       return () => {};
   }
   
